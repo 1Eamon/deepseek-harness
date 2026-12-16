@@ -1,0 +1,61 @@
+name: Build macOS DMG (unsigned)
+
+# 触发方式：
+# - workflow_dispatch：在 Actions 页面手动触发（推荐；macOS runner 分钟数按 10 倍计费，手动触发避免浪费额度）
+# - push 到 master 自动触发：需要"每次 push 自动出包"时，取消下面 push 段的注释
+on:
+  workflow_dispatch:
+  # push:
+  #   branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-dmg-unsigned
+  cancel-in-progress: true
+
+env:
+  DSH_TELEMETRY_DISABLED: '1'
+
+jobs:
+  package-mac-arm64-unsigned:
+    name: Package Desktop · macOS arm64 · unsigned
+    # macos-latest = Apple Silicon (arm64) 托管 runner。
+    # 如需 Intel x64 包：复制本 job，把打包命令换成 package:desktop:mac:x64:unsigned
+    # （arm64 runner 通过 Rosetta 编译 x64 目标，仓库脚本支持该组合）。
+    runs-on: macos-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+          cache: 'pnpm'
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build unsigned macOS DMG
+        run: pnpm run package:desktop:mac:arm64:unsigned
+      - name: Upload DMG
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: mac-arm64-unsigned-dmg-r${{ github.run_id }}
+          path: apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload packaging logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: macos-package-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          path: apps/desktop/.desktop-build/packaging-runs/
+          if-no-files-found: warn
+          retention-days: 7
